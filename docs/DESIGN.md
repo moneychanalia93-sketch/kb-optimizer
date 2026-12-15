@@ -1,209 +1,35 @@
-# KB Optimizer Design Document
+# From forum posts to a review queue
 
-## Overview
+## What counts as evidence?
 
-The KB Optimizer is a recommendation engine that analyzes support forum conversations to identify knowledge gaps, stale content, and missing playbooks, then generates prioritized recommendations with auto-drafted KB articles ready for human review.
+The scraper orders posts by votes. The processor groups a post under its first three distinct tags within the first three positions, falling back to title keywords when tags are missing. Groups need at least three posts by default. This keeps each suggestion traceable but favors popular questions and may yield duplicates across tags.
 
-## Problem Statement
+| Signal | Trigger | Severity |
+| --- | --- | --- |
+| Gap | Fewer than 30% of posts have an accepted answer | One minus the acceptance fraction |
+| Possible stale answer | At least three posts with multiple answers, positive question scores and accepted answer scores below 40% of question scores | Mean relative vote shortfall, with negative answer votes floored at zero |
+| Playbook | A two-word phrase occurs in at least three distinct posts and none is marked answered with more than two answers | Fraction of matching posts marked unanswered |
 
-Support teams face a constant challenge: which content should they create or update next? Manual analysis of forum activity is time-consuming and subjective. This system automates the discovery of high-impact content opportunities by analyzing feedback signals at scale.
+The gap test uses accepted answers. The report also shows the separate Stack Exchange answered flag, which can be true even without an accepted answer. Vote ratios cannot establish whether an answer is obsolete. The stale check requires downloaded answers, so a small answer budget limits coverage.
 
-## Architecture
+## Ranking
 
-### Components
+For mean post age in days A and matching count N, the score is
 
-```
-┌─────────────────┐
-│  Forum Scraper  │  Collects questions, answers, metadata
-└────────┬────────┘
-         │
-         v
-┌─────────────────┐
-│ Signal Processor│  Identifies gaps, stale content, patterns
-└────────┬────────┘
-         │
-         v
-┌─────────────────┐
-│Recommendation   │  Prioritizes and generates recommendations
-│    Engine       │
-└────────┬────────┘
-         │
-         v
-┌─────────────────┐
-│ Draft Generator │  Creates KB article drafts via LLM
-└─────────────────┘
+```text
+0.50 * severity + 0.30 * exp(-A / 30) + 0.20 * min(N / 20, 1)
 ```
 
-### Data Flow
+Volume saturates at 20 so very large groups cannot dominate indefinitely. Recency declines smoothly. Each feature enters once. The weights, cap and decay time are heuristics. SignalProcessor accepts decay_days and an optional fixed clock. RecommendationEngine accepts three nonnegative weights summing to one.
 
-1. **Ingestion**: Forum scraper collects questions, answers, view counts, scores, timestamps
-2. **Signal Extraction**: Processor analyzes patterns:
-   - **Gaps**: High question volume + low answer quality
-   - **Stale**: Accepted answers with declining relevance
-   - **Missing Playbooks**: Recurring issue patterns with no guide
-3. **Prioritization**: Recommendation engine scores by impact (severity × recency × volume)
-4. **Draft Generation**: LLM generates KB articles for human review
+Signals retain at most ten evidence IDs. Recommendations carry the first five in the legacy evidence_urls field. These are post IDs, even though the field name suggests URLs. Status updates are in memory. A new run starts fresh and does not measure publication or issue resolution.
 
-## Signal Types
+## Regression cases
 
-### Knowledge Gaps
-**Trigger**: Topics with many questions but few quality answers
+- The original demo used positions within each topic to look up global IDs. The phrase index now stores actual post IDs and counts a repeated phrase once per post.
+- Live posts contain datetime objects, while saved fixtures contain ISO strings. The processor accepts both, treats naive dates as UTC and clips future ages to zero.
+- The pipeline stores answers by post. Before drafting, it flattens answers for the selected evidence only.
 
-**Metrics**:
-- Question count
-- Unanswered ratio
-- Average answer quality (% with accepted answers)
-- Recency score
+## Evaluation limits
 
-**Severity Calculation**:
-```python
-severity = (
-    0.4 × min(question_count / 20, 1.0) +
-    0.4 × (1 - avg_answer_quality) +
-    0.2 × recency_score
-)
-```
-
-**Action**: Create new KB article
-
-### Stale Content
-**Trigger**: Accepted answers with low engagement or negative trends
-
-**Metrics**:
-- Accepted answer score vs. question score
-- Recent negative feedback
-- Number of newer questions on same topic
-
-**Severity Calculation**:
-```python
-severity = (
-    0.5 × min(stale_count / 10, 1.0) +
-    0.5 × recency_score
-)
-```
-
-**Action**: Refresh existing content
-
-### Missing Playbooks
-**Trigger**: Recurring issue patterns with no comprehensive guide
-
-**Metrics**:
-- Pattern frequency (questions with similar titles/errors)
-- Answer comprehensiveness (answer count, accepted answers)
-- Recency
-
-**Severity Calculation**:
-```python
-severity = (
-    0.6 × min(recurring_count / 15, 1.0) +
-    0.4 × recency_score
-)
-```
-
-**Action**: Create troubleshooting playbook
-
-## Recommendation Priority
-
-Recommendations are ranked by priority score:
-
-```python
-priority = (
-    0.5 × signal_severity +
-    0.3 × recency_score +
-    0.2 × min(question_count / 20, 1.0)
-)
-```
-
-This balances:
-- **Severity**: How bad is the problem?
-- **Recency**: How urgent is it?
-- **Volume**: How many users are affected?
-
-## Draft Generation
-
-The LLM-powered draft generator creates KB articles tailored to each recommendation type:
-
-### New Article Template
-- Clear title
-- Overview/summary
-- Step-by-step solution
-- Common pitfalls
-- Related topics
-
-### Refresh Template
-- What changed
-- Updated guidance
-- Previous vs. current approach
-- Migration notes
-
-### Playbook Template
-- Problem statement
-- Symptoms and errors
-- Troubleshooting steps
-- Root cause analysis
-- Prevention tips
-- Escalation criteria
-
-## Closed-Loop Feedback
-
-The system tracks recommendation outcomes:
-- Accepted: KB article published
-- Dismissed: Not actionable
-- In Progress: Being drafted
-
-Acceptance rate is a key metric for recommendation quality.
-
-## Scalability Considerations
-
-### Rate Limiting
-- Respects forum API rate limits (default: 1 req/sec)
-- Configurable delay between requests
-
-### Data Volume
-- Processes questions in batches
-- Limits answer collection to avoid quota exhaustion
-- Caps evidence per signal (top 10 questions)
-
-### Processing
-- Topic clustering uses simple tag-based grouping
-- For large datasets, replace with embedding-based clustering
-- Signal detection is O(n) where n = question count
-
-## Testing Strategy
-
-### Unit Tests
-- Signal processor: gap/stale/playbook detection
-- Recommendation engine: prioritization, action mapping
-- Mocked data, no external dependencies
-
-### Integration Tests
-- End-to-end pipeline with synthetic data
-- Verify data flow through all components
-
-### Benchmarks
-- Process 1000 questions in <30 seconds
-- Generate 50 recommendations in <5 seconds
-- Draft generation: <10 seconds per article
-
-## Metrics
-
-### Operational
-- Questions processed per hour
-- Signals identified per run
-- Recommendations generated per week
-- Draft acceptance rate
-
-### Business Impact
-- Questions resolved by new KB articles
-- Time saved (questions avoided)
-- Coverage: % of high-volume topics with KB articles
-
-## Future Enhancements
-
-1. **Real-time monitoring**: Watch for new signals continuously
-2. **Multi-forum support**: Reddit, Discourse, Zendesk
-3. **Semantic clustering**: Replace tag-based clustering with embeddings
-4. **Sentiment analysis**: Detect user frustration in question text
-5. **A/B testing**: Measure impact of published KB articles
-6. **Auto-publish**: Automatically publish high-confidence drafts
-7. **Feedback loop**: Track which recommendations led to fewer questions
+The benchmark uses a fixed random seed and groups of 4–32 posts. Each group gets one tag, varying ages and acceptance probabilities. It exercises gaps and playbooks. It does not represent long posts, multiple tags, stale-answer review or production traffic. The notebook changes one parameter group at a time and compares Spearman rank correlation with top-ten overlap. A next evaluation would ask editors to label a held-out set and compare precision at ten against a simple volume ordering.

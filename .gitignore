@@ -19,3 +19,9 @@ output/
 
 # API keys
 .env
+
+.venv/
+.pytest_cache/
+.coverage*
+.ruff_cache/
+.ipynb_checkpoints/

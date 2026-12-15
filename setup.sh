@@ -22,7 +22,7 @@ pip install --upgrade pip
 
 # Install dependencies
 echo "Installing dependencies..."
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
 echo ""
 echo "Setup complete!"
@@ -35,4 +35,4 @@ echo "To run the full pipeline (requires API data):"
 echo "  python src/main.py --tag python --limit 50"
 echo ""
 echo "To run tests:"
-echo "  pytest tests/ -v"
+echo "  python -m pytest tests/ -v"

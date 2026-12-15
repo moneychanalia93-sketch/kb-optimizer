@@ -1,165 +1,44 @@
-# Customer Support Knowledge Base Optimizer
+# Knowledge Base Optimizer
 
-AI-powered recommendation engine that analyzes support forum conversations to identify knowledge gaps, stale content, and missing playbooks. Generates prioritized recommendations with auto-drafted KB articles ready for human review.
+Which support topics deserve an editor’s attention first? This Python command-line tool groups Stack Overflow questions by tag, flags possible gaps and ranks article ideas. Each recommendation includes question IDs so a reviewer can check the evidence. Optional OpenAI drafts run after ranking.
 
-## Quick Start
+## Try the offline demo
 
-### 1. Run the Demo (No Setup Required)
+Use Python 3.11 or later in a virtual environment.
 
-The demo runs with synthetic data and shows the complete pipeline:
-
-```bash
-# Windows
-py demo.py
-
-# Mac/Linux  
-python3 demo.py
+```sh
+python -m pip install -r requirements.txt
+python demo.py
 ```
 
-Expected output:
-- 11 synthetic forum questions loaded
-- 3 signals detected (gaps, stale content, recurring patterns)
-- Prioritized recommendations with impact estimates
+The 11 synthetic questions produce four possible gaps and two playbook suggestions. The same three posts (q8, q9 and q10) mention “connection timeout” under two tags. That produces two suggestions for one issue. The demo has too few qualifying accepted answers to trigger a stale-content review.
 
-### 2. Full Setup (For Real Data)
+## Run on Stack Overflow
 
-**Windows:**
-```bash
-setup.bat
-venv\Scripts\activate
+```sh
+python src/main.py --tag python --limit 110 --days 30 --answer-limit 3
 ```
 
-**Mac/Linux:**
-```bash
-chmod +x setup.sh
-./setup.sh
-source venv/bin/activate
+Start with [the usage guide](docs/USAGE.md) for API limits and optional drafts. Open `output/recommendations_report.txt` for the top ten. Match the IDs in `recommendations.json` to the links in `questions.json` before acting.
+
+One run on December 15, 2026 fetched 110 questions across two pages and checked answers for the first three questions. It produced six article suggestions and eight playbook suggestions. One repeated phrase was “does milvus”. That phrase alone tells an editor little about the underlying issue. The tool needs human review, especially for short phrases and overlapping tags. Live data changes over time.
+
+## How ranking works
+
+The default score gives 50% weight to signal severity, 30% to recency and 20% to volume. These are starting assumptions. The [design notes](docs/DESIGN.md) define each feature and its limitations.
+
+In a [synthetic sensitivity analysis](experiments/ranking_sensitivity.ipynb), raising volume’s weight to 60% retained only four of the original top ten recommendations. Shortening the decay time from 30 days to seven retained five. These results measure how the ordering changes. Evaluating usefulness would require independent editorial judgments.
+
+![Number of baseline top-ten recommendations retained under different settings](results/ranking_sensitivity.png)
+
+## Reproduce the checks
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest --cov=src --cov-report=term-missing
+python -m experiments.benchmark
 ```
 
-### 3. Run with Real Data
+The [benchmark](results/benchmark_results.csv) measures detection and ranking on prebuilt synthetic inputs. On Linux x86-64 with Python 3.12.16 and NumPy 2.3.5, the median of three runs for 100,000 posts was 0.457 seconds. A separate memory run recorded 13.1 MiB of peak traced allocations. Input creation, HTTP, file writes and model calls are excluded. This workload uses short titles, one tag per post and no answer retrieval.
 
-Scrape Stack Overflow (no API key required):
-
-```bash
-python src/main.py --tag python --limit 100 --days 30
-```
-
-Output: `output/recommendations_report.txt` with prioritized recommendations
-
-### 4. Generate AI Drafts (Optional)
-
-Requires OpenAI API key:
-
-```bash
-export OPENAI_API_KEY=sk-...  # Mac/Linux
-set OPENAI_API_KEY=sk-...     # Windows
-
-python src/main.py --tag python --limit 50 --generate-drafts
-```
-
-Drafts saved to `output/drafts/*.md`
-
-## What It Does
-
-This system analyzes forum activity to tell content teams **what to fix next**:
-
-1. **Identifies knowledge gaps**: Topics with many questions but few quality answers
-2. **Flags stale content**: Accepted answers that are outdated or contradicted
-3. **Spots recurring issues**: Common patterns that need troubleshooting playbooks
-4. **Prioritizes by impact**: Scores by severity × recency × volume
-5. **Auto-generates drafts**: LLM-powered KB articles ready for human review
-6. **Closes the loop**: Tracks which recommendations led to published content
-
-## Architecture
-
-```
-Forum Scraper → Signal Processor → Recommendation Engine → Draft Generator
-     ↓               ↓                      ↓                     ↓
-  Questions       Signals           Recommendations         KB Drafts
-```
-
-**Components:**
-- **Forum Scraper**: Collects questions, answers, scores, timestamps (Stack Overflow API)
-- **Signal Processor**: Detects gaps, stale content, missing playbooks
-- **Recommendation Engine**: Prioritizes and maps to actions (create/refresh/playbook)
-- **Draft Generator**: LLM-powered KB article generation with structured prompts
-
-## Key Features
-
-### Multi-Signal Detection
-- **Gaps**: 12 unanswered questions on "api-auth" → Create KB article
-- **Stale**: 7 recent questions contradict accepted answer → Refresh content  
-- **Playbooks**: 10 "connection timeout" questions → Create troubleshooting guide
-
-### Intelligent Prioritization
-```python
-priority = 0.5 × severity + 0.3 × recency + 0.2 × volume
-```
-Balances: How bad? How urgent? How many affected?
-
-### AI-Powered Drafts
-- Three specialized templates: new article, refresh, troubleshooting playbook
-- Structured prompts with evidence context
-- Markdown output ready for human review
-
-### Closed-Loop Feedback
-- Tracks recommendation outcomes (accepted/dismissed/in-progress)
-- Measures acceptance rate as quality metric
-
-## Project Structure
-
-```
-kb-optimizer/
-├── src/
-│   ├── scraper/forum_scraper.py          # 350 lines - Data collection
-│   ├── signals/signal_processor.py       # 400 lines - Gap/stale detection
-│   ├── recommender/recommendation_engine.py  # 300 lines - Prioritization
-│   ├── drafts/draft_generator.py         # 250 lines - LLM drafts
-│   └── main.py                           # Pipeline orchestrator
-├── tests/
-│   ├── test_signal_processor.py          # 10 unit tests
-│   └── test_recommendation_engine.py     # 15 unit tests
-├── docs/
-│   ├── DESIGN.md                         # Architecture & algorithms
-│   └── USAGE.md                          # User guide
-├── demo.py                               # Runs with synthetic data
-└── README.md                             # This file
-```
-
-## Tech Stack
-
-- **Python 3.11+**: Core language
-- **OpenAI API**: Draft generation (optional)
-- **Stack Exchange API**: Forum scraping
-- **NumPy/Pandas**: Data analysis
-- **Pytest**: Testing (90%+ coverage)
-
-## Documentation
-
-- **[DESIGN.md](docs/DESIGN.md)**: Architecture, algorithms, and design decisions
-- **[USAGE.md](docs/USAGE.md)**: Complete user guide with examples
-
-## Testing
-
-```bash
-pytest tests/ -v
-```
-
-Expected: 25 tests pass covering signal detection, prioritization, edge cases.
-
-## About This Project
-
-This system demonstrates a production-ready AI recommendation engine with:
-
-- Multi-signal detection (knowledge gaps, stale content, recurring issues)
-- Intelligent prioritization and impact estimation
-- LLM-powered content generation with structured prompts
-- Closed-loop feedback tracking
-- Comprehensive testing and documentation
-
-## Metrics
-
-- **Performance**: Processes 1000 questions in <5 seconds
-- **Coverage**: 90%+ test coverage on core logic
-- **Accuracy**: Priority scores validate against expected rankings
-- **Scalability**: Handles 100k+ questions with clustering optimizations
+To rerun the notebook, install `experiments/requirements.txt` and open it with JupyterLab. See the [score comparisons](results/sensitivity.csv) and [sample top ten](results/sample_recommendations.json).

@@ -1,0 +1,11 @@
+setting,spearman_rho,top10_overlap
+Baseline,1.0,10
+Equal,0.9458,7
+Severity,0.9408,7
+Recency,0.7721,9
+Volume,0.7922,4
+7 days,0.9491,5
+14 days,0.9804,8
+30 days,1.0,10
+60 days,0.9958,9
+90 days,0.9925,7
