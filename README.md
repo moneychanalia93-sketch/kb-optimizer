@@ -11,7 +11,7 @@ python -m pip install -r requirements.txt
 python demo.py
 ```
 
-The 11 synthetic questions produce four possible gaps and two playbook suggestions. The same three posts (q8, q9 and q10) mention “connection timeout” under two tags. That produces two suggestions for one issue. The demo has too few qualifying accepted answers to trigger a stale-content review.
+The 11 synthetic questions produce four possible gaps and two playbook suggestions. The same three posts (q8, q9 and q10) mention “connection timeout” under two tags. Before assigning two articles, compare their evidence IDs. The [demo regression test](tests/test_pipeline.py) checks that the timeout suggestion points back to all three posts. The demo has too few qualifying accepted answers to trigger a stale-content review.
 
 ## Run on Stack Overflow
 
@@ -25,7 +25,7 @@ One run on December 15, 2026 fetched 110 questions across two pages and checked 
 
 ## How ranking works
 
-The default score gives 50% weight to signal severity, 30% to recency and 20% to volume. These are starting assumptions. The [design notes](docs/DESIGN.md) define each feature and its limitations.
+The default score gives 50% weight to signal severity, 30% to recency and 20% to volume. The [ranking function](src/recommender/recommendation_engine.py) caps the volume contribution at 20 questions. With default weights, five questions add 0.05 to the score, while 20 and 200 both add 0.20. This limits how much a busy tag can dominate the list. The [design notes](docs/DESIGN.md) define each feature and its limitations.
 
 In a [synthetic sensitivity analysis](experiments/ranking_sensitivity.ipynb), raising volume’s weight to 60% retained only four of the original top ten recommendations. Shortening the decay time from 30 days to seven retained five. These results measure how the ordering changes. Evaluating usefulness would require independent editorial judgments.
 
